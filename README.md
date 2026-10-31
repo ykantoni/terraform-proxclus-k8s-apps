@@ -54,8 +54,9 @@ argocd app list            # after argocd login <argocd-server IP> --insecure
 
 ArgoCD creates the `postgres-primary`/`postgres-standby` namespaces, but its
 StatefulSets stay in `CreateContainerConfigError` until their credential
-Secrets exist. Create them once (untracked by ArgoCD, so prune and self-heal
-leave them alone):
+Secrets exist. `just generate` in k8s-infra creates any that are missing, with
+one shared password, and prints them. To do it by hand (untracked by ArgoCD, so
+prune and self-heal leave them alone):
 
 ```bash
 for side in primary standby; do
