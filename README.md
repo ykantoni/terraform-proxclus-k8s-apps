@@ -40,8 +40,9 @@ this repo as `$values` for their values file.
 ## Secrets
 
 This repo is **public**. No credentials go in it. CNPG generates its own
-Secrets in-cluster; the plain `postgres` app reads two Secrets you create by
-hand (see `postgres` below). The local `postgres/.env.*` files are gitignored.
+Secrets in-cluster; the plain `postgres` app gets its Secrets from OpenBao,
+through External Secrets Operator (see `postgres` below). The local
+`postgres/.env.*` files are gitignored.
 
 ## Status
 
@@ -52,27 +53,33 @@ argocd app list            # after argocd login <argocd-server IP> --insecure
 
 ## postgres
 
-ArgoCD creates the `postgres-primary`/`postgres-standby` namespaces, but its
-StatefulSets stay in `CreateContainerConfigError` until their credential
-Secrets exist. `just generate` in k8s-infra creates any that are missing, with
-one shared password, and prints them. To do it by hand (untracked by ArgoCD, so
-prune and self-heal leave them alone):
+`postgres/external-secrets.yaml` syncs both credential Secrets from OpenBao's
+`secret/postgres`, which needs k8s-infra's External Secrets Operator installed
+first. Until they sync, the StatefulSets stay in `CreateContainerConfigError`.
+
+To store the credentials, run once from k8s-infra's sibling vm-infra repo (see
+its `openbao/README.md`):
 
 ```bash
-for side in primary standby; do
-  kubectl -n postgres-$side create secret generic postgres-$side-credentials \
-    --from-literal=POSTGRES_DB=app \
-    --from-literal=POSTGRES_USER=pgadmin \
-    --from-literal=POSTGRES_PASSWORD="$(openssl rand -base64 24)"
-done
+just bao-seed-postgres
 ```
 
-Use the same user and password on both sides if the standby replicates from
-the primary with them.
+Both sides share one password so the standby can replicate from the primary.
+Print them with `just generate` or `just postgres-secrets` in k8s-infra.
+
+To change the password, update `secret/postgres` and run `ALTER USER` in the
+database: Postgres reads `POSTGRES_PASSWORD` only when initializing an empty
+volume. Secrets refresh within an hour, or at once with:
+
+```bash
+kubectl -n postgres-primary annotate externalsecret postgres-credentials force-sync="$(date +%s)" --overwrite
+kubectl -n postgres-standby annotate externalsecret postgres-credentials force-sync="$(date +%s)" --overwrite
+```
 
 ## Platform dependency
 
 Every app depends on the platform at runtime only: the `longhorn` default
-StorageClass, Cilium's LoadBalancer pool, and (for ollama) the GPU Operator's
+StorageClass, Cilium's LoadBalancer pool, (for postgres) External Secrets
+Operator's `openbao` ClusterSecretStore, and (for ollama) the GPU Operator's
 `nvidia` RuntimeClass and `nvidia.com/gpu.present` node label. Nothing here
 references k8s-infra's Terraform state.

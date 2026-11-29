@@ -15,8 +15,8 @@ metadata:
 # 2. Credentials — deliberately NOT in this file. ArgoCD syncs it from a
 #    public repo, so the two Secrets the StatefulSets read
 #    (postgres-primary-credentials, postgres-standby-credentials; keys
-#    POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD) are created by hand once
-#    ArgoCD has created the namespaces. See README.md, "postgres".
+#    POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD) come from OpenBao through
+#    external-secrets.yaml. See README.md, "postgres".
 
 # 3. pg_hba.conf — declared here instead of hand-edited in the running pod,
 #    so it survives pod/PVC recreation and changes go through `kubectl apply`.
