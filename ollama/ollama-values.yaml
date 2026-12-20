@@ -7,6 +7,19 @@ ollama:
   models:
     pull: []
 
+# Ollama's default context is 4096 tokens for every model, whatever the model
+# supports. Open WebUI resends the whole chat on each message, so once a chat
+# passes that, Ollama silently drops its start and the model "forgets" it.
+# Flash attention plus an 8-bit KV cache roughly halve the memory the larger
+# context needs; whatever doesn't fit in the GPU's 16 GB runs on the CPU.
+extraEnv:
+  - name: OLLAMA_CONTEXT_LENGTH
+    value: "32768"
+  - name: OLLAMA_FLASH_ATTENTION
+    value: "1"
+  - name: OLLAMA_KV_CACHE_TYPE
+    value: q8_0
+
 service:
   type: LoadBalancer
   port: 11434
