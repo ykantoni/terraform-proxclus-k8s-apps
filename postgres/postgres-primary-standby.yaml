@@ -299,6 +299,44 @@ spec:
               mountPath: /usr/local/lib/pgextra
               subPath: rtlib
               readOnly: true
+        # Exposes this server's statistics to Prometheus on :9187; see
+        # monitoring.yaml. Connects over localhost, which pg_hba trusts, but
+        # still logs in as POSTGRES_USER should that ever change.
+        - name: exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-primary-credentials
+                  key: POSTGRES_DB
+            - name: DATA_SOURCE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-primary-credentials
+                  key: POSTGRES_USER
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-primary-credentials
+                  key: POSTGRES_PASSWORD
+            - name: DATA_SOURCE_URI
+              value: "localhost:5432/$(POSTGRES_DB)?sslmode=disable"
+          ports:
+            - name: metrics
+              containerPort: 9187
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -435,6 +473,44 @@ spec:
               mountPath: /usr/local/lib/pgextra
               subPath: rtlib
               readOnly: true
+        # Exposes this server's statistics to Prometheus on :9187; see
+        # monitoring.yaml. Connects over localhost, which pg_hba trusts, but
+        # still logs in as POSTGRES_USER should that ever change.
+        - name: exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-standby-credentials
+                  key: POSTGRES_DB
+            - name: DATA_SOURCE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-standby-credentials
+                  key: POSTGRES_USER
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-standby-credentials
+                  key: POSTGRES_PASSWORD
+            - name: DATA_SOURCE_URI
+              value: "localhost:5432/$(POSTGRES_DB)?sslmode=disable"
+          ports:
+            - name: metrics
+              containerPort: 9187
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
       volumes:
         - name: data
           persistentVolumeClaim:

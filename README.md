@@ -32,7 +32,7 @@ checkout, so local commits have no effect until pushed.
 | `open-webui` | open-webui chart + `ollama/open-webui-values.yaml` | `ollama` |
 | `cnpg-operator` | cloudnative-pg chart | `cnpg-system` |
 | `postgres-cnpg` | `postgres-cnpg/manifests/` (a CNPG `Cluster`) | `postgres` |
-| `postgres` | `postgres/` (plain StatefulSets) | `postgres-primary`, `postgres-standby` |
+| `postgres` | `postgres/` (plain StatefulSets, metrics exporter, dashboard) | `postgres-primary`, `postgres-standby` |
 
 Chart-based apps are multi-source `Application`s: the upstream chart, plus
 this repo as `$values` for their values file.
@@ -76,10 +76,23 @@ kubectl -n postgres-primary annotate externalsecret postgres-credentials force-s
 kubectl -n postgres-standby annotate externalsecret postgres-credentials force-sync="$(date +%s)" --overwrite
 ```
 
+## postgres monitoring
+
+Each StatefulSet runs a `postgres_exporter` sidecar on port 9187. It connects
+over localhost as `POSTGRES_USER` and reads the database named by
+`POSTGRES_DB`. `postgres/monitoring.yaml` adds a PodMonitor per server, the
+alert rules, and the "PostgreSQL primary / standby" Grafana dashboard. The
+Prometheus `namespace` label tells the two servers apart.
+
+The two servers are independent: the standby doesn't replicate from the
+primary, so both show the role Primary and the replication-lag panels and
+`PostgresReplicationLag` alert stay empty until streaming replication is set up.
+
 ## Platform dependency
 
 Every app depends on the platform at runtime only: the `longhorn` default
 StorageClass, Cilium's LoadBalancer pool, (for postgres) External Secrets
-Operator's `openbao` ClusterSecretStore, and (for ollama) the GPU Operator's
+Operator's `openbao` ClusterSecretStore, (for postgres) kube-prometheus-stack's
+PodMonitor and PrometheusRule CRDs, and (for ollama) the GPU Operator's
 `nvidia` RuntimeClass and `nvidia.com/gpu.present` node label. Nothing here
 references k8s-infra's Terraform state.
