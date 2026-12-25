@@ -127,7 +127,8 @@ spec:
 #        below), which is required for indirect/global debugging (pgAdmin's
 #        "Debug" button waiting on any session) — plain CREATE EXTENSION
 #        pldbgapi alone only covers direct debugging.
-#      - postgresql-17-citus-14.2 (sharding/distributed tables), pulled from
+#      - postgresql-17-citus-14.4 (sharding/distributed tables, 14.4.1 or
+#        newer; the initContainer fails if apt installs anything older), from
 #        Citus's own apt repo (not in Debian/pgdg) via
 #        install.citusdata.com/community/deb.sh — confirmed that script
 #        supports this image's Debian trixie base. Citus ships ~90 files
@@ -160,7 +161,9 @@ spec:
 #        with shared_preload_libraries=citus,plugin_debugger and only
 #        LD_LIBRARY_PATH=/usr/local/lib/pgextra to resolve them — confirmed
 #        CREATE EXTENSION citus / plpython3u / pldbgapi all succeed and
-#        SELECT citus_version() returns "Citus 14.2.0".
+#        SELECT citus_version() returned "Citus 14.2.0" (re-checked with
+#        14.4.1 too). After a Citus upgrade, each database that already has
+#        the extension needs a one-time ALTER EXTENSION citus UPDATE.
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -221,7 +224,18 @@ spec:
                 postgresql-plpython3-17 postgresql-17-pldebugger
               curl -sL https://install.citusdata.com/community/deb.sh | bash
               apt-get update -qq
-              apt-get install -y --no-install-recommends postgresql-17-citus-14.2
+              # The package name pins the Citus minor (14.4); apt picks its
+              # newest patch release. Fail here, before Postgres starts, if
+              # that's ever older than CITUS_MIN.
+              CITUS_PKG=postgresql-17-citus-14.4
+              CITUS_MIN=14.4.1
+              apt-get install -y --no-install-recommends "$CITUS_PKG"
+              citus_ver=$(dpkg-query -W -f='${Version}' "$CITUS_PKG")
+              if ! dpkg --compare-versions "$citus_ver" ge "$CITUS_MIN"; then
+                echo "Citus $citus_ver installed, need $CITUS_MIN or newer" >&2
+                exit 1
+              fi
+              echo "Citus $citus_ver installed"
               mkdir -p /pyext/pglib /pyext/ext /pyext/pylib /pyext/pyetc /pyext/rtlib
               cp -a /usr/lib/postgresql/17/lib/. /pyext/pglib/
               cp -a /usr/share/postgresql/17/extension/. /pyext/ext/
@@ -395,7 +409,18 @@ spec:
                 postgresql-plpython3-17 postgresql-17-pldebugger
               curl -sL https://install.citusdata.com/community/deb.sh | bash
               apt-get update -qq
-              apt-get install -y --no-install-recommends postgresql-17-citus-14.2
+              # The package name pins the Citus minor (14.4); apt picks its
+              # newest patch release. Fail here, before Postgres starts, if
+              # that's ever older than CITUS_MIN.
+              CITUS_PKG=postgresql-17-citus-14.4
+              CITUS_MIN=14.4.1
+              apt-get install -y --no-install-recommends "$CITUS_PKG"
+              citus_ver=$(dpkg-query -W -f='${Version}' "$CITUS_PKG")
+              if ! dpkg --compare-versions "$citus_ver" ge "$CITUS_MIN"; then
+                echo "Citus $citus_ver installed, need $CITUS_MIN or newer" >&2
+                exit 1
+              fi
+              echo "Citus $citus_ver installed"
               mkdir -p /pyext/pglib /pyext/ext /pyext/pylib /pyext/pyetc /pyext/rtlib
               cp -a /usr/lib/postgresql/17/lib/. /pyext/pglib/
               cp -a /usr/share/postgresql/17/extension/. /pyext/ext/
