@@ -1,0 +1,138 @@
+# Postgres MCP Pro (crystaldba/postgres-mcp), giving MCP clients (Claude Code,
+# Open WebUI, ...) schema browsing, query plans, index advice and health
+# checks against the postgres-primary server. See README.md, "postgres-mcp".
+#
+# No authentication: postgres-mcp's HTTP transport has none, so anyone who can
+# reach 192.168.1.90:8000 can use it with the role below. It runs in
+# restricted mode (read-only SQL, query time limit), so clients can read any
+# data that role can read but can't change it.
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: postgres-mcp
+
+# Connection settings, synced from OpenBao's secret/postgres (the same
+# credentials as the primary's own Secret). The password goes in PGPASSWORD,
+# which libpq reads when the URI has none, so a password with URL-special
+# characters needs no escaping.
+#
+# refreshInterval, the target policies, engineVersion and mergePolicy are the
+# CRD's defaults, spelled out so ArgoCD doesn't see a permanent diff against
+# what the API server stores.
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: postgres-mcp-connection
+  namespace: postgres-mcp
+spec:
+  refreshInterval: 1h0m0s
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: postgres-mcp-connection
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    template:
+      engineVersion: v2
+      mergePolicy: Replace
+      data:
+        DATABASE_URI: "postgresql://{{ .POSTGRES_USER }}@postgres-primary.postgres-primary.svc.cluster.local:5432/{{ .POSTGRES_DB }}?sslmode=disable"
+        PGPASSWORD: "{{ .POSTGRES_PASSWORD }}"
+  dataFrom:
+    - extract:
+        key: postgres
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-mcp
+  namespace: postgres-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-mcp
+  template:
+    metadata:
+      labels:
+        app: postgres-mcp
+    spec:
+      # The image's "app" user. runAsNonRoot needs it numeric to verify it.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres-mcp
+          image: crystaldba/postgres-mcp:0.4.0
+          # --allowed-hosts: the server answers 421 to any Host header not on
+          # its list (localhost only by default), so it lists every name
+          # clients use: the pinned LAN address and the in-cluster Service
+          # names (Open WebUI and other pods).
+          args:
+            - --access-mode=restricted
+            - --transport=streamable-http
+            - --streamable-http-host=0.0.0.0
+            - --streamable-http-port=8000
+            - --allowed-hosts=192.168.1.90:8000,postgres-mcp.postgres-mcp.svc.cluster.local:8000,postgres-mcp.postgres-mcp.svc:8000,postgres-mcp.postgres-mcp:8000,postgres-mcp:8000
+          envFrom:
+            - secretRef:
+                name: postgres-mcp-connection
+          ports:
+            - name: mcp
+              containerPort: 8000
+          # TCP, not HTTP: /mcp only answers MCP requests, and any other
+          # request gets an error status.
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: mcp
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 96Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+
+# Pinned so the address in --allowed-hosts above stays right across rebuilds.
+# 192.168.1.90 is near the top of Cilium's pool (.60-.98), clear of the
+# addresses handed out in order to services without a pinned one.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-mcp
+  namespace: postgres-mcp
+  annotations:
+    lbipam.cilium.io/ips: 192.168.1.90
+spec:
+  selector:
+    app: postgres-mcp
+  type: LoadBalancer
+  ports:
+    - name: mcp
+      port: 8000
+      targetPort: mcp

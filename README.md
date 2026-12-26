@@ -33,6 +33,7 @@ checkout, so local commits have no effect until pushed.
 | `cnpg-operator` | cloudnative-pg chart | `cnpg-system` |
 | `postgres-cnpg` | `postgres-cnpg/manifests/` (a CNPG `Cluster`) | `postgres` |
 | `postgres` | `postgres/` (plain StatefulSets, metrics exporter, dashboard) | `postgres-primary`, `postgres-standby` |
+| `postgres-mcp` | `postgres-mcp/` (crystaldba/postgres-mcp against the primary) | `postgres-mcp` |
 
 Chart-based apps are multi-source `Application`s: the upstream chart, plus
 this repo as `$values` for their values file.
@@ -40,7 +41,7 @@ this repo as `$values` for their values file.
 ## Secrets
 
 This repo is **public**. No credentials go in it. CNPG generates its own
-Secrets in-cluster; the plain `postgres` app gets its Secrets from OpenBao,
+Secrets in-cluster; the plain `postgres` and `postgres-mcp` apps get their Secrets from OpenBao,
 through External Secrets Operator (see `postgres` below). The local
 `postgres/.env.*` files are gitignored.
 
@@ -88,11 +89,37 @@ The two servers are independent: the standby doesn't replicate from the
 primary, so both show the role Primary and the replication-lag panels and
 `PostgresReplicationLag` alert stay empty until streaming replication is set up.
 
+## postgres-mcp
+
+[Postgres MCP Pro](https://github.com/crystaldba/postgres-mcp) gives MCP
+clients schema browsing, `EXPLAIN` plans, index advice and health checks on
+the primary. It serves Streamable HTTP at `http://192.168.1.90:8000/mcp`
+(pinned in Cilium's pool), and inside the cluster at
+`http://postgres-mcp.postgres-mcp:8000/mcp`. For Claude Code:
+
+```bash
+claude mcp add --transport http postgres http://192.168.1.90:8000/mcp
+```
+
+It connects as `POSTGRES_USER` from OpenBao's `secret/postgres`, through its
+own ExternalSecret. The password reaches it as `PGPASSWORD`, so it needs no
+URL escaping.
+
+**No authentication:** anyone on the LAN who can reach port 8000 can use it.
+It runs with `--access-mode=restricted`, so SQL is read-only with a time limit,
+but clients can still read every table that user can, and that user is the
+Postgres superuser. For less exposure, point it at a read-only role instead.
+
+The server rejects requests whose `Host` header isn't on its
+`--allowed-hosts` list (HTTP 421, `Invalid Host header`). Clients using a
+different address or name need adding to that list in
+`postgres-mcp/postgres-mcp.yaml`.
+
 ## Platform dependency
 
 Every app depends on the platform at runtime only: the `longhorn` default
-StorageClass, Cilium's LoadBalancer pool, (for postgres) External Secrets
-Operator's `openbao` ClusterSecretStore, (for postgres) kube-prometheus-stack's
+StorageClass, Cilium's LoadBalancer pool, (for postgres and postgres-mcp) External
+Secrets Operator's `openbao` ClusterSecretStore, (for postgres) kube-prometheus-stack's
 PodMonitor and PrometheusRule CRDs, and (for ollama) the GPU Operator's
 `nvidia` RuntimeClass and `nvidia.com/gpu.present` node label. Nothing here
 references k8s-infra's Terraform state.

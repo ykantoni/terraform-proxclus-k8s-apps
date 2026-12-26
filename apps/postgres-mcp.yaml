@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: postgres-mcp
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  # Every object in postgres-mcp/ sets its own namespace, and the manifest
+  # creates the namespace itself.
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: postgres-mcp
+  source:
+    repoURL: https://github.com/ykantoni/terraform-proxclus-k8s-apps.git
+    targetRevision: main
+    path: postgres-mcp
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
