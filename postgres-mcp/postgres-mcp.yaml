@@ -18,6 +18,10 @@ metadata:
 # which libpq reads when the URI has none, so a password with URL-special
 # characters needs no escaping.
 #
+# postgres-mcp sees one database only, the one named in DATABASE_URI. It is
+# fixed to sandbox11 here rather than OpenBao's POSTGRES_DB (app); change the
+# name below to analyze another database on the primary.
+#
 # refreshInterval, the target policies, engineVersion and mergePolicy are the
 # CRD's defaults, spelled out so ArgoCD doesn't see a permanent diff against
 # what the API server stores.
@@ -40,7 +44,7 @@ spec:
       engineVersion: v2
       mergePolicy: Replace
       data:
-        DATABASE_URI: "postgresql://{{ .POSTGRES_USER }}@postgres-primary.postgres-primary.svc.cluster.local:5432/{{ .POSTGRES_DB }}?sslmode=disable"
+        DATABASE_URI: "postgresql://{{ .POSTGRES_USER }}@postgres-primary.postgres-primary.svc.cluster.local:5432/sandbox11?sslmode=disable"
         PGPASSWORD: "{{ .POSTGRES_PASSWORD }}"
   dataFrom:
     - extract:

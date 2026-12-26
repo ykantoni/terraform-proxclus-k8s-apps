@@ -105,6 +105,10 @@ It connects as `POSTGRES_USER` from OpenBao's `secret/postgres`, through its
 own ExternalSecret. The password reaches it as `PGPASSWORD`, so it needs no
 URL escaping.
 
+It sees one database: `sandbox11`, set in `DATABASE_URI` in that
+ExternalSecret's template (not OpenBao's `POSTGRES_DB`, which is `app`). SQL
+can't switch databases, so to analyze another one, change the name there.
+
 **No authentication:** anyone on the LAN who can reach port 8000 can use it.
 It runs with `--access-mode=restricted`, so SQL is read-only with a time limit,
 but clients can still read every table that user can, and that user is the
